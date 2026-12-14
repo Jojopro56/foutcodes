@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0d10">
+  <meta name="description" content="100% offline scheepsdiesel foutcodes, aanhaalmomenten, klepspeling en eenheden-omrekenaar voor MTU en Detroit Diesel.">
+
+  <!-- iOS Safari PWA ondersteuning -->
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Foutcodes">
+
+  <title>Martin's Foutcodes — MTU &amp; Detroit Diesel</title>
+
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" type="image/svg+xml" href="./icon.svg">
+  <link rel="apple-touch-icon" href="./icon-192.png">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <header class="app-header">
+    <div class="header-brand">
+      <img src="./icon.svg" alt="App icoon" class="brand-icon" width="44" height="44">
+      <div class="brand-titles">
+        <h1>Martin's Foutcodes</h1>
+        <p class="brand-subtitle">MTU (MDEC / ADEC) &amp; Detroit Diesel (DDEC / 2-Takt)</p>
+      </div>
+    </div>
+
+    <div class="header-offline-controls">
+      <div id="offlineStatusBadge" class="status-badge status-checking" role="status" aria-live="polite">
+        <span class="status-dot" aria-hidden="true"></span>
+        <span id="offlineStatusText">Cache controleren…</span>
+      </div>
+      <button type="button" id="refreshDbBtn" class="btn btn-secondary btn-refresh" title="Haal nieuwste database.json op zodra er internet is">
+        ↻ Ververs database
+      </button>
+    </div>
+  </header>
+
+  <div id="toastBanner" class="toast-banner" role="alert" aria-live="assertive" hidden></div>
+
+  <!-- Hoofdnavigatie (extra grote tabbladen >= 60px voor werkhandschoenen) -->
+  <nav class="main-tabs" role="tablist" aria-label="Hoofdonderdelen">
+    <button
+      type="button"
+      id="tabBtnCodes"
+      class="tab-btn is-active"
+      role="tab"
+      aria-selected="true"
+      aria-controls="panelCodes"
+      data-tab="codes"
+    >
+      <span class="tab-label-main">Foutcodes</span>
+      <span class="tab-label-sub">ECU / Zoeken</span>
+    </button>
+
+    <button
+      type="button"
+      id="tabBtnSpecs"
+      class="tab-btn"
+      role="tab"
+      aria-selected="false"
+      aria-controls="panelSpecs"
+      data-tab="specs"
+    >
+      <span class="tab-label-main">Specs &amp; Momenten</span>
+      <span class="tab-label-sub">Klepspeling / Nm</span>
+    </button>
+
+    <button
+      type="button"
+      id="tabBtnConverter"
+      class="tab-btn"
+      role="tab"
+      aria-selected="false"
+      aria-controls="panelConverter"
+      data-tab="converter"
+    >
+      <span class="tab-label-main">Omrekenaar</span>
+      <span class="tab-label-sub">Nm · Bar · °C · mm</span>
+    </button>
+  </nav>
+
+  <main class="app-main">
+    <!-- TABBLAD 1: FOUTCODES ZOEKEN -->
+    <section id="panelCodes" class="tab-panel is-active" role="tabpanel" aria-labelledby="tabBtnCodes">
+      <div class="filter-group" role="group" aria-label="Filter op motormerk en systeem">
+        <button type="button" class="filter-btn is-active" data-brand-filter="ALL">
+          Alles
+        </button>
+        <button type="button" class="filter-btn" data-brand-filter="MTU">
+          MTU (MDEC / ADEC)
+        </button>
+        <button type="button" class="filter-btn" data-brand-filter="Detroit Diesel">
+          Detroit Diesel (Series 60 / DDEC)
+        </button>
+      </div>
+
+      <div class="search-bar-row">
+        <label for="searchInput" class="sr-only">Zoek op foutcode of trefwoord</label>
+        <input
+          type="search"
+          id="searchInput"
+          class="search-input"
+          placeholder="Zoek code of term (bijv. 016, 134, PID 100, oliedruk, injector)…"
+          autocomplete="off"
+          autocapitalize="off"
+          spellcheck="false"
+        >
+        <button type="button" id="clearSearchBtn" class="btn btn-amber btn-clear">
+          ✕ Wis zoekopdracht
+        </button>
+      </div>
+
+      <div class="quick-chips" aria-label="Snelzoeken op veelvoorkomende storingen">
+        <button type="button" class="chip-btn" data-quick-query="oliedruk">Oliedruk</button>
+        <button type="button" class="chip-btn" data-quick-query="koelwater">Koelwater</button>
+        <button type="button" class="chip-btn" data-quick-query="injector">Injector</button>
+        <button type="button" class="chip-btn" data-quick-query="raildruk">Raildruk</button>
+        <button type="button" class="chip-btn" data-quick-query="spanning">24V / Spanning</button>
+        <button type="button" class="chip-btn" data-quick-query="PID 100">PID 100</button>
+      </div>
+
+      <div class="results-meta">
+        <span id="resultsCountText">Foutcodes laden…</span>
+      </div>
+
+      <div id="faultResultsList" class="cards-list" aria-live="polite"></div>
+    </section>
+
+    <!-- TABBLAD 2: MOTORGEGEVENS & AANHAALMOMENTEN (SPECS) -->
+    <section id="panelSpecs" class="tab-panel" role="tabpanel" aria-labelledby="tabBtnSpecs" hidden>
+      <div class="section-intro">
+        <h2>Motorgegevens, Klepspeling &amp; Aanhaalmomenten</h2>
+        <p>Selecteer een motorserie voor cilindervolgorde (firing order), klepspeling (valve lash), vloeistofcapaciteiten en aanhaalmomenten (Nm + ft-lbs).</p>
+      </div>
+
+      <div id="specsEngineFilter" class="filter-group specs-filter-group" role="group" aria-label="Kies motorserie">
+        <!-- Dynamisch gevuld vanuit database.json + 'Alle motoren' knop -->
+      </div>
+
+      <div class="search-bar-row specs-search-row">
+        <label for="specsSearchInput" class="sr-only">Filter binnen specificaties</label>
+        <input
+          type="search"
+          id="specsSearchInput"
+          class="search-input"
+          placeholder="Filter in specs (bijv. klepspeling, kopbouten, SAE 40, firing order)…"
+          autocomplete="off"
+          spellcheck="false"
+        >
+        <button type="button" id="clearSpecsSearchBtn" class="btn btn-amber btn-clear">
+          ✕ Wis zoekopdracht
+        </button>
+      </div>
+
+      <div id="specsContainer" class="specs-list"></div>
+    </section>
+
+    <!-- TABBLAD 3: EENHEDEN-OMREKENAAR (SNEL-TABBLAD) -->
+    <section id="panelConverter" class="tab-panel" role="tabpanel" aria-labelledby="tabBtnConverter" hidden>
+      <div class="converter-shell">
+        <div class="filter-group converter-mode-grid" role="group" aria-label="Kies grootheid">
+          <button type="button" class="conv-type-btn is-active" data-conv-type="torque">
+            Koppel: Nm ↔ ft-lbs
+          </button>
+          <button type="button" class="conv-type-btn" data-conv-type="pressure">
+            Druk: Bar ↔ PSI
+          </button>
+          <button type="button" class="conv-type-btn" data-conv-type="temp">
+            Temp: °C ↔ °F
+          </button>
+          <button type="button" class="conv-type-btn" data-conv-type="length">
+            Speling: mm ↔ inch / thou
+          </button>
+        </div>
+
+        <div class="converter-card">
+          <div class="converter-header-row">
+            <div>
+              <span class="conv-eyebrow">Invoereenheid</span>
+              <h2 id="convTitleText">Aanhaalmoment: Nm → ft-lbs</h2>
+            </div>
+            <button type="button" id="convSwapBtn" class="btn btn-amber btn-swap">
+              ⇄ Draai om
+            </button>
+          </div>
+
+          <div class="converter-io-grid">
+            <div class="conv-input-box">
+              <label id="convInputLabel" for="convValueInput">Waarde in Nm</label>
+              <div class="conv-input-wrap">
+                <input
+                  type="number"
+                  id="convValueInput"
+                  class="conv-number-input"
+                  inputmode="decimal"
+                  step="any"
+                  value="50"
+                >
+                <span id="convInputUnitBadge" class="conv-unit-badge">Nm</span>
+              </div>
+            </div>
+
+            <div class="conv-output-box" aria-live="polite">
+              <span id="convOutputLabel" class="conv-output-label">Omgerekend resultaat</span>
+              <div id="convMainResult" class="conv-main-result">36.88 ft-lbs</div>
+              <div id="convSecondaryResult" class="conv-secondary-result">442.5 lb-in (inch-pounds)</div>
+            </div>
+          </div>
+
+          <div class="conv-step-section">
+            <span class="conv-section-caption">Grote +/- stapknoppen (handschoen-modus)</span>
+            <div id="convStepButtons" class="conv-step-grid">
+              <!-- Dynamisch afgestemd op de gekozen eenheid -->
+            </div>
+          </div>
+
+          <div class="conv-preset-section">
+            <span class="conv-section-caption">Snelle machinekamer-presets</span>
+            <div id="convPresetButtons" class="conv-preset-grid">
+              <!-- Dynamisch gevuld met relevante waarden (bijv. klepspeling & kopbout-momenten) -->
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="app-footer">
+    <p>
+      <strong>Machinekamer-modus (100% Offline PWA)</strong> · Verifieer kritische aanhaalmomenten en motorstops altijd met het serienummer-gebonden MTU / Detroit Diesel werkplaatshandboek aan boord.
+      <span id="dbVersionInfo"></span>
+    </p>
+  </footer>
+
+  <script src="./app.js"></script>
+</body>
+</html>
